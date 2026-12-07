@@ -36,8 +36,8 @@ if __name__ == "__main__":
 - This also enables the ability of webscraping HTML5 javascript allowing for the most annoying to puzzles to be solved.
 
 ## Alternatives
-if you need a full blown javascript runner instead that is tiny 
-and efficient I highly recommend my other project [CYJS](https://github.com/Vizonex/CYJS) 
-which handles most and is based off pyduktape with a friendlier code license.
+if you need a full blown javascript runner instead 
+I highly recommend my other project [CYJS](https://github.com/Vizonex/CYJS) 
+which handles most of this using quickjs-ng and is based off pyduktape with a friendlier code license.
 
 
