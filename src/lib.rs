@@ -1,14 +1,26 @@
-use oxc_parser::ParseOptions;
 use oxc::span::SourceType;
-use pyo3::{create_exception, exceptions::PyException, prelude::*, types::{PyDict, PyTuple}};
+use pyo3::sync::MutexExt;
+use pyo3::{
+    create_exception,
+    exceptions::PyException,
+    prelude::*,
+    types::{PyDict, PyTuple},
+};
+use std::sync::{Mutex, MutexGuard};
+use std::{
+    marker::{Send, Sync},
+    sync::PoisonError,
+};
 
 #[derive(thiserror::Error, Debug)]
 
 pub enum OxcErr {
-    #[error("UnknownExtension: {0}")]
+    #[error("Unknown Extension Error: {0}")]
     UnknownExtension(#[from] oxc::span::UnknownExtension),
-    #[error("{0}")]
+    #[error("Fatal Error: {0}")]
     FatalError(String),
+    #[error("Posioned Lock Error: {0}")]
+    PoisonError(String),
 }
 
 create_exception!(pyoxc, OxcError, PyException);
@@ -18,6 +30,47 @@ impl From<OxcErr> for PyErr {
         OxcError::new_err(value.to_string())
     }
 }
+
+impl<T> From<PoisonError<T>> for OxcErr {
+    fn from(value: PoisonError<T>) -> Self {
+        Self::PoisonError(value.to_string())
+    }
+}
+
+/* Forked from another dead project of mine.
+    https://github.com/Vizonex/pyrv8/blob/main/src/locking.rs
+*/
+
+/** Enables unsyncable types to be resynced to PyO3.
+ *
+ * If anybody wants my GIL object as a mini Crate Throw an issue - Vizonex
+*/
+pub struct GIL<T>(Mutex<T>);
+
+impl<T> GIL<T> {
+    /** Creates a new mutex */
+    pub fn new(t: T) -> Self {
+        Self(Mutex::new(t))
+    }
+    /** Obtains object from the given mutex */
+    pub fn get(&self) -> Result<MutexGuard<'_, T>, PoisonError<MutexGuard<'_, T>>> {
+        Python::attach(|py| match self.0.lock_py_attached(py) {
+            Ok(r) => Ok(r),
+            Err(e) => Err(e),
+        })
+    }
+}
+
+impl<T: std::default::Default> Default for GIL<T> {
+    /** Builds mutex from default trait along with the item inside. */
+    fn default() -> Self {
+        Self::new(T::default())
+    }
+}
+
+unsafe impl<T> Sync for GIL<T> {}
+unsafe impl<T> Send for GIL<T> {}
+
 /// Used for handpicking OXC SourceTypes
 /// Each one is derrived from a function from SourceType
 /// SEE: https://docs.rs/oxc_span/latest/oxc_span/struct.SourceType.html#method.mjs
@@ -25,14 +78,14 @@ impl From<OxcErr> for PyErr {
 #[derive(PartialEq, Eq, Clone, Copy)]
 #[pyclass(eq, eq_int, name = "SourceType", from_py_object)]
 pub enum PySourceType {
-    Mjs = 0,
-    Cjs = 1,
-    Script = 2,
-    Unambiguous = 3,
-    Jsx = 4,
+    Cjs = 0,
+    Dts = 1,
+    Jsx = 2,
+    Mjs = 3,
+    Script = 4,
     Ts = 5,
     Tsx = 6,
-    Dts = 7,
+    Unambiguous = 7,
 }
 
 impl Default for PySourceType {
@@ -60,17 +113,19 @@ impl From<PySourceType> for SourceType {
 // it will have to made on each run.
 #[pyclass(name = "Parser", subclass)]
 pub struct PyParser {
-    options: ParseOptions,
+    options: oxc::parser::ParseOptions,
     source_type: SourceType,
     py_source_type: PySourceType,
+    allocator: GIL<oxc::allocator::Allocator>,
 }
 
 impl Default for PyParser {
     fn default() -> Self {
         Self {
-            options: ParseOptions::default(),
+            options: oxc::parser::ParseOptions::default(),
             source_type: SourceType::default(),
             py_source_type: PySourceType::Mjs,
+            allocator: GIL::default(),
         }
     }
 }
@@ -81,17 +136,19 @@ impl PyParser {
         self.py_source_type = source_type.clone();
     }
 
+    /** External layer for parsing javascript & typescript code */
     pub fn rs_parse(
         &mut self,
         source_text: &str,
         include_ts_fields: bool,
         ranges: bool,
     ) -> Result<String, OxcErr> {
-        let alloc = oxc_allocator::Allocator::new();
-        let parser = oxc_parser::Parser::new(&alloc, &source_text, self.source_type);
-        let ret = parser.with_options(self.options).parse();
+        let alloc = self.allocator.get()?;
+        let ret = oxc::parser::Parser::new(&alloc, &source_text, self.source_type)
+            .with_options(self.options)
+            .parse();
         if ret.fatal_error {
-            // TODO: Better error message when figured out or when a PR fixes it.
+            // TODO: Better diagnosis message when figured out or when a PR comes along to fix it.
             return Err(OxcErr::FatalError(
                 "Unable to parse provided source text".to_string(),
             ));
@@ -104,10 +161,7 @@ impl PyParser {
 impl PyParser {
     #[new]
     #[pyo3(signature = (*_args, **_kwargs))]
-    fn __new__(
-        _args: &Bound<'_, PyTuple>,
-        _kwargs: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<Self> {
+    fn __new__(_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self::default())
     }
     #[pyo3(signature = (
@@ -164,11 +218,10 @@ impl PyParser {
         Ok(self.rs_parse(&source_text, include_ts_fields, ranges)?)
     }
 }
-/// A Python module implemented in Rust.
+
+/// A Small Javascript Parser Module written in Rust
 #[pymodule]
 mod pyoxc {
-    use pyo3::prelude::*;
-
     #[pymodule_export]
     use super::OxcError;
     #[pymodule_export]
