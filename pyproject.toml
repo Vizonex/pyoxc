@@ -27,3 +27,8 @@ exclude = [
 
 [tool.maturin.generate-ci.github]
 pytest = true
+
+[dependency-groups]
+test = [
+    "pytest>=9.2.0",
+]
