@@ -3,6 +3,16 @@ A Small but useful javascript parser inspired by [meryiah](https://github.com/me
 with better performance than SWC and a [msgspec](https://github.com/msgspec/msgpec) layer for 
 interacting with estrees.
 
+# Installation
+```
+pip install pyoxc
+```
+
+```
+uv pip install pyoxc
+```
+
+
 ```python
 from pyoxc import Parser
 
