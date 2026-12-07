@@ -43,7 +43,7 @@ jobs:
         COLOR: yes
         PIP_USER: 1
       # Run at higher verbosity (This is a newer library after all...)
-      run: pytest tests -vv
+      run: uv run pytest tests -vv
       shell: bash
     
   # Allow dependabot to run a after all tests have passed through.
