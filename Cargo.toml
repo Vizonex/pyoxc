@@ -1,0 +1,18 @@
+[package]
+name = "pyoxc"
+version = "0.1.0"
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+[lib]
+name = "pyoxc"
+crate-type = ["cdylib"]
+
+[dependencies]
+oxc = {version="0.158.0"}
+oxc_allocator = "0.158.0"
+oxc_ast = { version = "0.158.0", features = ["serialize"] }
+oxc_estree = { version = "0.158.0", features = ["serialize"] }
+oxc_parser = "0.158.0"
+pyo3 ="0.29.0"
+thiserror = "2.0.21"
