@@ -24,3 +24,6 @@ exclude = [
     "**/*.pyc",
     "**/*.pyo"
 ]
+
+[tool.maturin.generate-ci.github]
+pytest = true
